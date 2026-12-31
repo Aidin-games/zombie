@@ -69,8 +69,8 @@ const SU = {
 // a lost level sends you five back, but never out of the ten you are in
 const back = L => ((L - 1) / 5 | 0) * 5 + 1; // a loss: the first level of this neighbourhood
 // other bodies for the same kind of enemy, each with its own walk
-// the giants' blood in thousands, neighbourhood by neighbourhood: measured so that a good defence brings one down in about a minute
-const GH = [12.5, 16, 21, 17, 30, 38, 44, 46, 40, 56, 75];
+// the giants' blood in thousands, neighbourhood by neighbourhood: very strong on purpose: a decent player beats a giant's level only now and then (2-5 of 12 games)
+const GH = [30, 40, 54, 31, 80, 82, 80, 74, 74, 155, 220];
 const LOOK = { walk1: ['walk1', 'walk1b'], walk2: ['walk2', 'walk2b'] }, LST = { walk1b: 1.04, walk2b: .86, mahmood: .98, soroush: .98, rahman: .98, dezhban: .98, wreck: 1.04 };
 const BOSS = { mahmood: { fa: 'محمود چت', dead: 'محمود چت نفله شد', v: 'mahmood', dash: 1 }, soroush: { fa: 'سروش', dead: 'سروش نفله شد', v: 'soroush', dash: 0 }, rahman: { fa: 'رحمان', dead: 'رحمان نفله شد', v: 'rahman', dash: 2 }, ghassab: { fa: 'ماشاءالله قصاب', dead: 'ماشاءالله قصاب نفله شد', v: 'ghassab', dash: 0 }, sagayi: { fa: 'محمد سگایی', dead: 'محمد سگایی نفله شد', v: 'sagayi', dash: 0 }, sagayi2: { fa: 'محمد سگایی', dead: 'محمد سگایی نفله شد', v: 'sagayi2', vo: 'sagayi', dash: 0 }, gondele: { fa: 'علی گندله', dead: 'علی گندله نفله شد', v: 'gondele', dash: 0, wrench: 1 }, javad: { fa: 'جعفر جنی', dead: 'جعفر جنی نفله شد', v: 'javad', dash: 0 }, dezhban: { fa: 'دژبان', dead: 'دژبان نفله شد', v: 'dezhban', dash: 1 }, haji: { fa: 'حاجی', dead: 'حاجی نفله شد', v: 'haji', dash: 0, mic: 1 }, atashin: { fa: 'آیدین', hs: 1.16, dead: 'آیدین نفله شد', v: 'atashin', dash: 0, fire: 1 } };
 const UP = { // workshop: permanent upgrades bought with coins
@@ -122,8 +122,8 @@ class Sim {
   // ---- damage
   // the last one standing in a wave (nothing more on its way), or null
   lone() { if (this.state !== 'wave' || this.q.length) return null; let l = null; for (const e of this.en) if (!e.dead) { if (l) return null; l = e; } return l; }
-  // a giant shrugs powers off: one power takes a seventh of his blood at most (the bomb a quarter), all of them together not half. The guns have to bring him down
-  weak(e, d) { const p = e.pd || (e.pd = { all: 0 }), k = this.pw, left = Math.max(0, Math.min((k === 'nuke' ? .25 : .14) * e.mhp - (p[k] || 0), .45 * e.mhp - p.all)); d = Math.min(d * .5, left * (k === 'nuke' ? 1 : .3)); p[k] = (p[k] || 0) + d; p.all += d; return d; }
+  // a giant shrugs powers off: one power takes an eighth of his blood at most (the bomb a fifth), all of them together two fifths. The guns have to bring him down
+  weak(e, d) { const p = e.pd || (e.pd = { all: 0 }), k = this.pw, left = Math.max(0, Math.min((k === 'nuke' ? .22 : .12) * e.mhp - (p[k] || 0), .4 * e.mhp - p.all)); d = Math.min(d * .5, left * (k === 'nuke' ? 1 : .3)); p[k] = (p[k] || 0) + d; p.all += d; return d; }
   hurt(e, d, ty, o = {}) {
     if (e.hp <= 0 || e.show) return; const E = EN[e.k]; if (E.dodge && !(E.fast && e.st) && (ty === 'b' || ty === 'p') && this.R() < E.dodge && !e.stun && e.slow < .3) { this.emit('miss', { x: e.x, y: e.y }); return; }
     let m = ty === 'p' ? 1 : (E.res && E.res[ty]) || 1; if (e.id === this.mark) m *= 1.3; if (e.slow >= .5 && ty === 'x') m *= 1.25; if (e.cor > 0 && ty !== 'a') m *= 1.35; if (E.fast && !e.st && !(e.ice > 0)) m *= ty === 'x' ? .5 : RUN; /* a blur while it runs; once it stands at the barricade it is an easy target */ d *= m; if (this.pw && e.nm) d = this.weak(e, d); e.hp -= d; const fc = this.focus; if (fc && fc.end && e.id === fc.end && fc.t > (e.nm ? 2 : 1.5)) e.hp = Math.min(e.hp, 0); if (e.hp <= 0 && (fc && fc.end === e.id ? fc.t < 1 : this.star(e) ? this.gateB > 0 : this.gate > 0) && (e.nm && fc && fc.end === e.id || this.star(e) || this.lone() === e)) { e.hp = 1; e.wt = 1; } e.hurt = .12; /* film: the last one holds on until the camera is there */ if (!o.quiet && o.a !== undefined) { const f = Math.min(1, d / e.mhp * (E.big ? 1.2 : 4)); e.rx = Math.cos(o.a) * f; e.ry = Math.sin(o.a) * f; if (!E.big && f > .55 && e.s > 1) { e.s -= .05 * f; if (e.gd <= 0 && this.R() < .35) { e.gd = .35 + this.R() * .4; e.gk = .25; } } } if (!o.quiet) this.emit('hit', { x: e.x, y: e.y, ty, ek: e.k, e, a: o.a, d: d / e.mhp });
