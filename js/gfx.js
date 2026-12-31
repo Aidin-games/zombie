@@ -1,6 +1,13 @@
 // WebGL2 renderer: HDR scene, lit cartoon sprites, simulated-explosion flipbooks, bloom, shock-wave refraction.
 (function (G) {
 const NL = 8, NW = 5;
+// how much picture memory this device can be trusted with: 0 a computer, 1 a strong phone, 2 any other phone, 3 a phone that broke down even so, 4 the same again (no close-ups). A browser closes a page that takes too much
+const MEM = G.MEM = { KEY: 'lavizan_m', d: {}, t: 0 }; try { MEM.d = JSON.parse(localStorage.getItem(MEM.KEY) || '{}') || {}; } catch (e) {}
+MEM.save = () => { try { localStorage.setItem(MEM.KEY, JSON.stringify(MEM.d)); } catch (e) {} };
+if (MEM.d.on) { MEM.d.on = 0; MEM.d.x = Math.min(4, (MEM.d.x || 0) + 1); MEM.save(); } // the page did not get to say goodbye: it was closed for taking too much
+{ const dm = navigator.deviceMemory, ph = matchMedia('(pointer:coarse)').matches; MEM.t = Math.min(4, (ph ? dm >= 8 ? 1 : 2 : dm <= 4 ? 1 : 0) + (MEM.d.x || 0)); MEM.k = [1, .7, .5, .36, .36][MEM.t]; }
+// pictures are unpacked one after another on a phone: a big one is 50 MB while it is being read
+let line = Promise.resolve(); MEM.pic = (b, k = 1, r) => { const o = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }, f = async () => { const a = await (r ? createImageBitmap(b, ...r, o) : createImageBitmap(b, o)); if (k === 1) return a; const c = await createImageBitmap(a, { ...o, resizeWidth: Math.round(a.width * k), resizeHeight: Math.round(a.height * k), resizeQuality: 'medium' }).catch(() => null); if (!c) return a; a.close(); return c; }; if (!MEM.t) return f(); const p = line.then(f); line = p.catch(() => {}); return p; };
 const VS_SPR = `#version 300 es
 layout(location=0) in vec2 p;layout(location=1) in vec2 uv;layout(location=2) in vec4 col;layout(location=3) in vec2 fx;
 uniform vec4 cam;out vec2 vUv;out vec4 vC;out vec2 vF;out vec2 vP;
@@ -104,7 +111,7 @@ class Gfx {
   }
   // ---- explosion flipbooks
   async loadBook(name, meta, get) {
-    const gl = this.gl, W = meta.cw * meta.cols, H = meta.ch * meta.rows, T = this.target(W, H), P = this.P.plane;
+    const gl = this.gl, W = Math.round(meta.cw * meta.cols * MEM.k), H = Math.round(meta.ch * meta.rows * MEM.k), T = this.target(W, H), P = this.P.plane;
     gl.disable(gl.BLEND);
     const put = (img, fb, w, h, mask, r) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h); gl.disable(gl.BLEND); gl.colorMask(...mask); gl.useProgram(P.p); gl.uniform1i(P.u.tex, 0); gl.uniform4f(P.u.r, ...r); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.colorMask(true, true, true, true); gl.deleteTexture(t); };
@@ -112,7 +119,7 @@ class Gfx {
       const im = await get(name), h = im.height, k = H / h, mw = W / 4, mh = H / 4, M = this.target(mw, mh); put(im, T.b, W, H, [true, false, false, false], [1, k, 0, 0]); put(im, T.b, W, H, [false, false, false, true], [1, k, 0, k]); put(im, M.b, mw, mh, [true, false, false, true], [.25, k / 4, 0, 2 * k]); put(im, M.b, mw, mh, [false, true, false, true], [.25, k / 4, .25, 2 * k]); gl.bindFramebuffer(gl.FRAMEBUFFER, null); im.close && im.close();
       this.books[name] = { ...meta, t: T.t, m: M.t }; return;
     }
-    const K = ['e', 'l', 'b', 'a']; await Promise.all(K.map(async (k, i) => { const im = await get(name + '_' + k); put(im, T.b, W, H, K.map((_, j) => j === i), [1, 1, 0, 0]); im.close && im.close(); }));
+    const K = ['e', 'l', 'b', 'a']; const one = async (k, i) => { const im = await get(name + '_' + k); put(im, T.b, W, H, K.map((_, j) => j === i), [1, 1, 0, 0]); im.close && im.close(); }; if (MEM.t) for (let i = 0; i < 4; i++) await one(K[i], i); else await Promise.all(K.map(one));
     gl.bindTexture(gl.TEXTURE_2D, T.t); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST);
     const im = await get(name + '_m'), mw = im.width, mh = im.height / 2, M = this.target(mw, mh); put(im, M.b, mw, mh, [true, false, false, true], [1, .5, 0, 0]); put(im, M.b, mw, mh, [false, true, false, true], [1, .5, 0, .5]); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.books[name] = { ...meta, flat: name === 'ground' || name === 'dust', t: T.t, m: M.t };

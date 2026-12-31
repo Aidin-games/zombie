@@ -42,12 +42,12 @@ uniform vec4 cam;out vec2 p;void main(){vec2 q=vec2((gl_VertexID<<1)&2,gl_Vertex
   reset(map, meta, I) { this.stop(); if (this.map !== map) { this.free(); this.map = map; } this.meta = meta; this.I = I; this.done2 = 0; this.vx = {}; this.wait = 0; if (meta) this.init(); }
   free() { const gl = this.g.gl; for (const k in this.P) for (const t of ['a', 's', 'g']) if (this.P[k][t]) gl.deleteTexture(this.P[k][t]); this.P = {}; }
   // two gun stands share a picture: light above sun above depth, side by side
-  plate(m, k) { const [q, x, y, w, h] = this.meta.pl[k], id = m + '_' + q; if (!this.pk || this.pk.id !== id) { const f = fetch(`cam/${id}.webp`).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }); f.id = id; f.catch(() => { if (this.pk === f) this.pk = null; }); this.pk = f; } return this.pk.then(b => createImageBitmap(b, x, y, w, h, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })); }
+  plate(m, k) { const [q, x, y, w, h] = this.meta.pl[k], id = m + '_' + q; if (!this.pk || this.pk.id !== id) { const f = fetch(`cam/${id}.webp`).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }); f.id = id; f.catch(() => { if (this.pk === f) this.pk = null; }); this.pk = f; } return this.pk.then(b => MEM.pic(b, k.endsWith('_g') ? 1 : MEM.k, [x, y, w, h])); }
   // pictures and close-up guns are fetched for whatever has been built; a weak phone holds fewer of them
   stock(sim) {
-    const lim = this.fx.q > .6 ? 8 : 5, road = this.meta.cams.length - 1, N = () => Object.keys(this.P).filter(p => +p !== road).length, sh = this.g.sh, V = () => Object.keys(sh).filter(k => k.startsWith('v_'));
+    const lim = Math.min([9, 6, 6, 4, 4][MEM.t], this.fx.q > .6 ? 8 : 5), vm = [6, 6, 5, 3, 3][MEM.t], road = this.meta.cams.length - 1, N = () => Object.keys(this.P).filter(p => +p !== road).length, sh = this.g.sh, V = () => Object.keys(sh).filter(k => k.startsWith('v_'));
     for (const t of sim.tw) { if (!this.P[t.p]) { if (N() >= lim) { const o = Object.keys(this.P).find(p => +p !== road && this.P[p].rdy && !sim.tower(+p)); if (o !== undefined) this.drop(o); } if (N() < lim) this.want(t.p); }
-      const k = 'v_' + t.k; if (!sh[k] && !this.vl && this.vs && !((this.vx[k] || 0) > sim.t)) { if (V().length >= 6) { const o = V().find(q => !sim.tw.some(u => 'v_' + u.k === q)); if (o) this.g.dropSheet(o); } if (V().length < 6) { this.vl = 1; this.vs(k).catch(() => { this.vx[k] = sim.t + 12; }).then(() => { this.vl = 0; }); } } }
+      const k = 'v_' + t.k; if (!sh[k] && !this.vl && this.vs && !((this.vx[k] || 0) > sim.t)) { if (V().length >= vm) { const o = V().find(q => !sim.tw.some(u => 'v_' + u.k === q)); if (o) this.g.dropSheet(o); } if (V().length < vm) { this.vl = 1; this.vs(k).catch(() => { this.vx[k] = sim.t + 12; }).then(() => { this.vl = 0; }); } } }
   }
   drop(p) { const gl = this.g.gl; for (const t of ['a', 's', 'g']) if (this.P[p][t]) gl.deleteTexture(this.P[p][t]); delete this.P[p]; }
   able(t) { const P = this.P[t.p]; return !!(P && P.rdy && this.g.sh['v_' + t.k] && !t.out); }

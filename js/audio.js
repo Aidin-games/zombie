@@ -7,7 +7,9 @@ function buf(T, f) { const n = T * ac.sampleRate | 0, b = ac.createBuffer(1, n, 
 function boom(T, deep) { return buf(T, (d, n, sr) => { let a = 0, b = 0, c = 0, ph = 0, cr = 0, slow = 0; for (let i = 0; i < n; i++) { const t = i / sr, w = R() * 2 - 1, cut = .015 + .5 * Math.exp(-t * (7 / deep)); a += (w - a) * cut; b += (a - b) * cut; c += (w - c) * .012; slow += (R() * 2 - 1 - slow) * .0009; ph += (24 + 78 * Math.exp(-t * 7 / deep)) / sr; if (R() < .0009 * Math.exp(-t * 1.2)) cr = R(); cr *= .985;
   const at = Math.min(1, t * 700); d[i] = at * (Math.tanh(b * 5) * Math.exp(-t * 2.6 / deep) * 1.0 + Math.sin(ph * 6.283) * Math.exp(-t * 2.4 / deep) * .95 + w * Math.exp(-t * 55) * .8 + c * 5 * Math.exp(-t * 1.1 / deep) * (.6 + slow * 22) + w * cr * .16 * Math.exp(-t * .8)); d[i] = Math.tanh(d[i] * 1.5) * Math.min(1, (T - t) * 3); } }); }
 const hit = (T, f, q, nz, dec) => buf(T, (d, n, sr) => { let l = 0; for (let i = 0; i < n; i++) { const t = i / sr; l += (R() * 2 - 1 - l) * nz; let s = l * 1.6; f.forEach((h, k) => s += Math.sin(6.283 * h * t * (1 - t * .3)) * q / (k + 1)); d[i] = s * Math.exp(-t * dec) * Math.min(1, t * 900); } });
-const unpack = (k, f) => { const s = atob(G.VOICE[k]), u = new Uint8Array(s.length); for (let i = 0; i < u.length; i++) u[i] = s.charCodeAt(i); ac.decodeAudioData(u.buffer).then(b => { B['v_' + k] = [b]; if (f) f(); }).catch(() => {}); };
+// music and speech are kept at a lower rate on a phone: half the memory
+const decode = a => { if (G.MEM && MEM.t) try { return new OfflineAudioContext(1, 1, 24000).decodeAudioData(a); } catch (e) {} return ac.decodeAudioData(a); };
+const unpack = (k, f) => { const s = atob(G.VOICE[k]), u = new Uint8Array(s.length); for (let i = 0; i < u.length; i++) u[i] = s.charCodeAt(i); decode(u.buffer).then(b => { B['v_' + k] = [b]; if (f) f(); }).catch(() => {}); };
 const voice = (T, f0, f1, tr, buzz) => buf(T, (d, n, sr) => { let p = 0; for (let i = 0; i < n; i++) { const t = i / n, f = f0 + (f1 - f0) * Math.sin(t * Math.PI * .8) + Math.sin(i / sr * 6.283 * tr) * f0 * .09; p += f / sr; const s = Math.sin(p * 6.283); d[i] = (s * (1 - buzz) + Math.tanh(s * 4) * buzz + Math.sin(p * 12.566) * .3) * Math.sin(Math.PI * Math.min(1, t * 1.02)) ** .6; } });
 const A = {
   init() {
@@ -64,7 +66,7 @@ const A = {
   music(k, far, song) {
     if (!ac) return; if (!mus) { const f = ac.createBiquadFilter(), g = ac.createGain(); f.type = 'lowpass'; f.frequency.value = 18000; f.connect(g); g.connect(out); mus = { f, g, S: null, b: null, n: 0, want: 0, k: -1, far: false }; }
     const t = ac.currentTime, M = mus; if (M.far !== far) { M.far = far; M.f.frequency.setTargetAtTime(far ? 520 : 18000, t, far ? .12 : .5); }
-    if (song && song !== M.want && !(M.er > t)) { M.want = song; fetch(`mus/${song}.mp3`).then(r => { if (!r.ok) throw r.status; return r.arrayBuffer(); }).then(a => M.want === song ? ac.decodeAudioData(a) : 0).then(b => { if (b && M.want === song) { M.b = b; M.n = song; M.k = -1; } }).catch(e => { console.warn('music', song, e); if (M.want === song) { M.want = 0; M.er = ac.currentTime + 20; } }); }
+    if (song && song !== M.want && !(M.er > t)) { M.want = song; fetch(`mus/${song}.mp3`).then(r => { if (!r.ok) throw r.status; return r.arrayBuffer(); }).then(a => M.want === song ? decode(a) : 0).then(b => { if (b && M.want === song) { M.b = b; M.n = song; M.k = -1; } }).catch(e => { console.warn('music', song, e); if (M.want === song) { M.want = 0; M.er = ac.currentTime + 20; } }); }
     if (M.k === k || !M.b) return; const old = M.S; if (old) { old.g.gain.setTargetAtTime(0, t, M.k === 1 ? 1.1 : .5); old.s.stop(t + 7); } M.k = k;
     const [a, L] = SONG[M.n - 1][k], s = ac.createBufferSource(), g = ac.createGain(); s.buffer = M.b; s.loop = true; s.loopStart = a; s.loopEnd = a + L; g.gain.value = 0; g.gain.setTargetAtTime(k ? .42 : .55, t, k ? .15 : 1.4); s.connect(g); g.connect(M.f); s.start(t, a); M.S = { s, g };
   },
