@@ -5,7 +5,7 @@ const NL = 8, NW = 5;
 const MEM = G.MEM = { KEY: 'lavizan_m', d: {}, t: 0 }; try { MEM.d = JSON.parse(localStorage.getItem(MEM.KEY) || '{}') || {}; } catch (e) {}
 MEM.save = () => { try { localStorage.setItem(MEM.KEY, JSON.stringify(MEM.d)); } catch (e) {} };
 if (MEM.d.on) { MEM.d.on = 0; MEM.d.x = Math.min(4, (MEM.d.x || 0) + 1); MEM.save(); } // the page did not get to say goodbye: it was closed for taking too much
-{ const dm = navigator.deviceMemory, ph = matchMedia('(pointer:coarse)').matches; MEM.t = Math.min(4, (ph ? dm >= 8 ? 1 : dm <= 2 || dm <= 4 && navigator.hardwareConcurrency <= 4 ? 3 : 2 : dm <= 4 ? 1 : 0) + (MEM.d.x || 0)); MEM.k = [1, .7, .5, .36, .36][MEM.t]; }
+{ const dm = navigator.deviceMemory, ph = matchMedia('(pointer:coarse)').matches; MEM.t = Math.min(4, (ph ? dm >= 8 ? 1 : dm <= 2 || dm <= 4 && navigator.hardwareConcurrency <= 4 ? 3 : 2 : dm <= 4 ? 1 : 0) + (MEM.d.x || 0)); MEM.k = [1, .7, .5, .36, .36][MEM.t]; MEM.kf = [1, 1, 1, .75, .75][MEM.t]; /* flames, smoke, frost */ MEM.kb = [1, .75, .625, .5, .5][MEM.t]; /* the three big blasts */ }
 // pictures are unpacked one after another on a phone: a big one is 50 MB while it is being read
 let line = Promise.resolve(); MEM.pic = (b, r) => { const a = r || [], f = () => createImageBitmap(b, ...a, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).catch(() => createImageBitmap(b, ...a)); /* an old browser may not know the options */ if (!MEM.t) return f(); const p = line.then(f); line = p.catch(() => {}); return p; };
 const VS_SPR = `#version 300 es
@@ -46,7 +46,7 @@ void main(){float F=grid.w>.5?mod(vA.x,grid.z):min(vA.x,grid.z-1.),f0=floor(F),f
 const VS_FULL = `#version 300 es
 out vec2 uv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Position=vec4(p*2.-1.,0,1);}`;
 const FS_PLANE = `#version 300 es
-precision highp float;in vec2 uv;out vec4 o;uniform sampler2D tex;uniform vec4 r;void main(){float v=texture(tex,uv*r.xy+r.zw).r;o=vec4(v);}`;
+precision highp float;in vec2 uv;out vec4 o;uniform sampler2D tex;uniform vec4 r;uniform vec2 px;void main(){vec2 u=uv*r.xy+r.zw;float v=0.;for(int y=-1;y<2;y++)for(int x=-1;x<2;x++)v+=texture(tex,u+vec2(x,y)*px).r;o=vec4(v/9.);}`;
 // a picture made smaller: the mean of nine places; w: colours weighted by how solid they are, so that nothing hidden bleeds in
 const FS_SMALL = `#version 300 es
 precision highp float;in vec2 uv;out vec4 o;uniform sampler2D tex;uniform vec2 px;uniform float w;
@@ -115,12 +115,13 @@ class Gfx {
   }
   // ---- explosion flipbooks
   async loadBook(name, meta, get) {
-    const gl = this.gl, W = Math.round(meta.cw * meta.cols * MEM.k), H = Math.round(meta.ch * meta.rows * MEM.k), T = this.target(W, H), P = this.P.plane;
+    // whole numbers of dots for every single picture, or the flame trembles from one to the next
+    const gl = this.gl, k_ = meta.cw * meta.cols > 1950 ? MEM.kb : MEM.kf, W = Math.round(meta.cw * k_) * meta.cols, H = Math.round(meta.ch * k_) * meta.rows, T = this.target(W, H), P = this.P.plane;
     gl.disable(gl.BLEND);
     const put = (img, fb, w, h, mask, r) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h); gl.disable(gl.BLEND); gl.colorMask(...mask); gl.useProgram(P.p); gl.uniform1i(P.u.tex, 0); gl.uniform4f(P.u.r, ...r); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.colorMask(true, true, true, true); gl.deleteTexture(t); };
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h); gl.disable(gl.BLEND); gl.colorMask(...mask); gl.useProgram(P.p); gl.uniform1i(P.u.tex, 0); gl.uniform4f(P.u.r, ...r); { const sx = r[0] / w, sy = r[1] / h, z = sx * img.width > 1.05 ? 1 / 3 : 0; gl.uniform2f(P.u.px, sx * z, sy * z); } /* made smaller by the mean, never by skipping dots */ gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.colorMask(true, true, true, true); gl.deleteTexture(t); };
     if (meta.one) { // a burning fire that goes round: heat, cover and motion in a single picture
-      const im = await get(name), h = im.height, k = H / h, mw = W / 4, mh = H / 4, M = this.target(mw, mh); put(im, T.b, W, H, [true, false, false, false], [1, k, 0, 0]); put(im, T.b, W, H, [false, false, false, true], [1, k, 0, k]); put(im, M.b, mw, mh, [true, false, false, true], [.25, k / 4, 0, 2 * k]); put(im, M.b, mw, mh, [false, true, false, true], [.25, k / 4, .25, 2 * k]); gl.bindFramebuffer(gl.FRAMEBUFFER, null); im.close && im.close();
+      const im = await get(name), h = im.height, k = meta.ch * meta.rows / h /* its share of the picture as it was drawn, however small it is kept */, mw = W / 4, mh = H / 4, M = this.target(mw, mh); put(im, T.b, W, H, [true, false, false, false], [1, k, 0, 0]); put(im, T.b, W, H, [false, false, false, true], [1, k, 0, k]); put(im, M.b, mw, mh, [true, false, false, true], [.25, k / 4, 0, 2 * k]); put(im, M.b, mw, mh, [false, true, false, true], [.25, k / 4, .25, 2 * k]); gl.bindFramebuffer(gl.FRAMEBUFFER, null); im.close && im.close();
       this.books[name] = { ...meta, t: T.t, m: M.t }; return;
     }
     const K = ['e', 'l', 'b', 'a']; const one = async (k, i) => { const im = await get(name + '_' + k); put(im, T.b, W, H, K.map((_, j) => j === i), [1, 1, 0, 0]); im.close && im.close(); }; if (MEM.t) for (let i = 0; i < 4; i++) await one(K[i], i); else await Promise.all(K.map(one));
