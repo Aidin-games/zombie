@@ -22,7 +22,7 @@ function makeLevel(L) {
     list.sort((a, b) => a.t - b.t); waves.push({ list, n: list.length });
   }
   const d = DAY[(n * 3 + w * 2 + (w > 4 ? 1 : 0)) % 10]; let wx = d[1]; if (w === 8) wx = [0, 'fog', 0, 'snow', 'rain'][n]; // the wood: clear, misty, clear, under snow, in the rain
-  return { L, name: NAMES[w], w, n: n + 1, waves, cash: 290 + Math.min(D, 40) * 6, pay: 1.05 + D * .012, hour: d[0], wx, use, mul: (G.BAL && G.BAL[L - 1]) || 1 + D * .1 };
+  return { L, name: NAMES[w], w, n: n + 1, waves, cash: 290 + Math.min(D, 40) * 6, pay: .84 + D * .0096, hour: d[0], wx, use, mul: (G.BAL && G.BAL[L - 1]) || 1 + D * .1 };
 }
 Object.assign(G, { makeLevel, NAMES, LAST });
 })(globalThis);

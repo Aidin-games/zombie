@@ -1,13 +1,13 @@
 // WebGL2 renderer: HDR scene, lit cartoon sprites, simulated-explosion flipbooks, bloom, shock-wave refraction.
 (function (G) {
 const NL = 8, NW = 5;
-// how much picture memory this device can be trusted with: 0 a computer, 1 a strong phone, 2 any other phone, 3 a phone that broke down even so, 4 the same again (no close-ups). A browser closes a page that takes too much
+// how much picture memory this device can be trusted with: 0 a computer, 1 a strong phone, 2 any other phone, 3 a weak phone or one that broke down even so, 4 the same again (no close-ups). A browser closes a page that takes too much
 const MEM = G.MEM = { KEY: 'lavizan_m', d: {}, t: 0 }; try { MEM.d = JSON.parse(localStorage.getItem(MEM.KEY) || '{}') || {}; } catch (e) {}
 MEM.save = () => { try { localStorage.setItem(MEM.KEY, JSON.stringify(MEM.d)); } catch (e) {} };
 if (MEM.d.on) { MEM.d.on = 0; MEM.d.x = Math.min(4, (MEM.d.x || 0) + 1); MEM.save(); } // the page did not get to say goodbye: it was closed for taking too much
-{ const dm = navigator.deviceMemory, ph = matchMedia('(pointer:coarse)').matches; MEM.t = Math.min(4, (ph ? dm >= 8 ? 1 : 2 : dm <= 4 ? 1 : 0) + (MEM.d.x || 0)); MEM.k = [1, .7, .5, .36, .36][MEM.t]; }
+{ const dm = navigator.deviceMemory, ph = matchMedia('(pointer:coarse)').matches; MEM.t = Math.min(4, (ph ? dm >= 8 ? 1 : dm <= 2 || dm <= 4 && navigator.hardwareConcurrency <= 4 ? 3 : 2 : dm <= 4 ? 1 : 0) + (MEM.d.x || 0)); MEM.k = [1, .7, .5, .36, .36][MEM.t]; }
 // pictures are unpacked one after another on a phone: a big one is 50 MB while it is being read
-let line = Promise.resolve(); MEM.pic = (b, k = 1, r) => { const o = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }, f = async () => { const a = await (r ? createImageBitmap(b, ...r, o) : createImageBitmap(b, o)); if (k === 1) return a; const c = await createImageBitmap(a, { ...o, resizeWidth: Math.round(a.width * k), resizeHeight: Math.round(a.height * k), resizeQuality: 'medium' }).catch(() => null); if (!c) return a; a.close(); return c; }; if (!MEM.t) return f(); const p = line.then(f); line = p.catch(() => {}); return p; };
+let line = Promise.resolve(); MEM.pic = (b, r) => { const a = r || [], f = () => createImageBitmap(b, ...a, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).catch(() => createImageBitmap(b, ...a)); /* an old browser may not know the options */ if (!MEM.t) return f(); const p = line.then(f); line = p.catch(() => {}); return p; };
 const VS_SPR = `#version 300 es
 layout(location=0) in vec2 p;layout(location=1) in vec2 uv;layout(location=2) in vec4 col;layout(location=3) in vec2 fx;
 uniform vec4 cam;out vec2 vUv;out vec4 vC;out vec2 vF;out vec2 vP;
@@ -47,6 +47,10 @@ const VS_FULL = `#version 300 es
 out vec2 uv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Position=vec4(p*2.-1.,0,1);}`;
 const FS_PLANE = `#version 300 es
 precision highp float;in vec2 uv;out vec4 o;uniform sampler2D tex;uniform vec4 r;void main(){float v=texture(tex,uv*r.xy+r.zw).r;o=vec4(v);}`;
+// a picture made smaller: the mean of nine places; w: colours weighted by how solid they are, so that nothing hidden bleeds in
+const FS_SMALL = `#version 300 es
+precision highp float;in vec2 uv;out vec4 o;uniform sampler2D tex;uniform vec2 px;uniform float w;
+void main(){vec4 s=vec4(0);vec3 c=vec3(0);for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec4 t=texture(tex,uv+vec2(x,y)*px);s+=t;c+=t.rgb*t.a;}o=vec4(w>.5&&s.a>.001?c/s.a:s.rgb/9.,s.a/9.);}`;
 const FS_DOWN = `#version 300 es
 precision highp float;in vec2 uv;out vec4 o;uniform sampler2D tex;uniform vec2 px;uniform float th;
 void main(){vec3 c=texture(tex,uv).rgb*4.;for(int i=0;i<4;i++){vec2 d=vec2(i&1,i>>1)*2.-1.;c+=texture(tex,uv+d*px).rgb*2.;c+=texture(tex,uv+vec2(i<2?d.x*2.:0.,i<2?0.:d.x*2.)*px).rgb;}c/=16.;
@@ -76,17 +80,17 @@ void main(){vec2 of=vec2(0);float edge=0.;
 
 class Gfx {
   constructor(cv) {
-    this.cv = cv; const gl = this.gl = cv.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+    this.cv = cv; const gl = this.gl = cv.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: false }) || cv.getContext('webgl2');
     if (!gl) throw new Error('webgl2');
     this.hdr = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')); gl.getExtension('OES_texture_float_linear');
-    this.P = {}; for (const [k, v, f] of [['spr', VS_SPR, FS_SPR], ['book', VS_BOOK, FS_BOOK], ['plane', VS_FULL, FS_PLANE], ['down', VS_FULL, FS_DOWN], ['up', VS_FULL, FS_UP], ['streak', VS_FULL, FS_STREAK], ['comp', VS_FULL, FS_COMP]]) this.P[k] = this.prog(v, f);
+    this.P = {}; for (const [k, v, f] of [['spr', VS_SPR, FS_SPR], ['book', VS_BOOK, FS_BOOK], ['plane', VS_FULL, FS_PLANE], ['down', VS_FULL, FS_DOWN], ['up', VS_FULL, FS_UP], ['streak', VS_FULL, FS_STREAK], ['comp', VS_FULL, FS_COMP], ['small', VS_FULL, FS_SMALL]]) this.P[k] = this.prog(v, f);
     this.sb = new Float32Array(10 * 6 * 6000); this.sn = 0; this.bb = new Float32Array(14 * 6 * 500); this.bn = 0;
     this.sva = this.vao([2, 2, 4, 2]); this.bva = this.vao([2, 2, 4, 3, 3]); this.empty = gl.createVertexArray();
     this.books = {}; this.lights = []; this.waves = []; this.heats = []; this.flash = 0; this.amb = [1, 1, 1]; this.sun = [1, 1, 1]; this.sky = [.5, .6, .8]; this.scale = 1; this.bk = .5;
     this.atlasInit();
   }
   prog(v, f) {
-    const gl = this.gl, p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); gl.attachShader(p, h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS) && !gl.isContextLost()) console.error(gl.getShaderInfoLog(h)); }
+    const gl = this.gl, p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const h = gl.createShader(t); gl.shaderSource(h, s.replace('precision highp float;', 'precision highp float;precision highp sampler2D;')); /* some phones read pictures coarsely unless told not to */ gl.compileShader(h); gl.attachShader(p, h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS) && !gl.isContextLost()) console.error(gl.getShaderInfoLog(h)); }
     gl.linkProgram(p); const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0; for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i).name.replace('[0]', ''); u[a] = gl.getUniformLocation(p, a); } return { p, u };
   }
   vao(sz) { const gl = this.gl, v = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, b); const st = sz.reduce((a, c) => a + c) * 4; let o = 0; sz.forEach((n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, st, o); o += n * 4; }); return { v, b }; }

@@ -13,7 +13,7 @@ const unpack = (k, f) => { const s = atob(G.VOICE[k]), u = new Uint8Array(s.leng
 const voice = (T, f0, f1, tr, buzz) => buf(T, (d, n, sr) => { let p = 0; for (let i = 0; i < n; i++) { const t = i / n, f = f0 + (f1 - f0) * Math.sin(t * Math.PI * .8) + Math.sin(i / sr * 6.283 * tr) * f0 * .09; p += f / sr; const s = Math.sin(p * 6.283); d[i] = (s * (1 - buzz) + Math.tanh(s * 4) * buzz + Math.sin(p * 12.566) * .3) * Math.sin(Math.PI * Math.min(1, t * 1.02)) ** .6; } });
 const A = {
   init() {
-    if (ac) { if (ac.state === 'suspended') ac.resume(); return; } const C = G.AudioContext || G.webkitAudioContext; if (!C) return; try { ac = new C(); } catch (e) { return; }
+    if (ac) { if (ac.state !== 'running') ac.resume().catch(() => {}); return; } const C = G.AudioContext || G.webkitAudioContext; if (!C) return; try { ac = new C(); } catch (e) { return; }
     const cp = ac.createDynamicsCompressor(); cp.threshold.value = -14; cp.ratio.value = 6; cp.connect(ac.destination); out = ac.createGain(); out.gain.value = on ? .9 : 0; out.connect(cp);
     const cv = ac.createConvolver(); cv.buffer = buf(2.6, (d, n) => { let l = 0; for (let i = 0; i < n; i++) { l += (R() * 2 - 1 - l) * (.6 - .5 * i / n); d[i] = l * Math.pow(1 - i / n, 2.6); } }); wet = ac.createGain(); wet.gain.value = .5; wet.connect(cv); const wg = ac.createGain(); wg.gain.value = .12; cv.connect(wg); wg.connect(out);
     B.small = [boom(1.8, .75), boom(1.8, .8)]; B.mid = [boom(2.8, 1.1), boom(2.8, 1.2)]; B.big = [boom(4, 1.8), boom(4, 2)]; B.huge = B.big; B.nuke = [boom(7.5, 3.6)];
@@ -70,6 +70,7 @@ const A = {
     if (M.k === k || !M.b) return; const old = M.S; if (old) { old.g.gain.setTargetAtTime(0, t, M.k === 1 ? 1.1 : .5); old.s.stop(t + 7); } M.k = k;
     const [a, L] = SONG[M.n - 1][k], s = ac.createBufferSource(), g = ac.createGain(); s.buffer = M.b; s.loop = true; s.loopStart = a; s.loopEnd = a + L; g.gain.value = 0; g.gain.setTargetAtTime(k ? .42 : .55, t, k ? .15 : 1.4); s.connect(g); g.connect(M.f); s.start(t, a); M.S = { s, g };
   },
+  get dead() { return !!ac && ac.state !== 'running'; },
   get scored() { return !!(mus && mus.b); },
   loop(k, v) { const l = loops[k]; if (l) l.g.gain.setTargetAtTime(v * l.vol, ac.currentTime, .12); },
   wait(k) { return !!ac && on && !B[k]; }, said(k) { return ((G.VOICE || {})[k] || '').length * .75 / 5000; }, // seconds a warning takes (40 kbit/s)
